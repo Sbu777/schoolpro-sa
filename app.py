@@ -21,6 +21,18 @@ PRICE = "R3999 per annum"
 
 def SID():
     return str(st.session_state.school['id']) if st.session_state.school else ""
+    # MAGIC LINK - Auto-unlock school from link ?key=SCH-XXXX
+if not st.session_state.school and not st.session_state.user:
+    try:
+        qp = st.query_params
+        magic_key = qp.get("key", "")
+        if magic_key:
+            r = supabase.table("school_licenses").select("*").eq("license_key", magic_key).execute()
+            if r.data and r.data[0]['status'] == 'Approved':
+                st.session_state.school = r.data[0]
+                st.rerun()
+    except Exception as e:
+        pass
 
 if not st.session_state.school and not st.session_state.user:
     st.title("🏫 SchoolPro SA PRO")
