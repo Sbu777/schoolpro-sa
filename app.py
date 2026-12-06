@@ -76,9 +76,14 @@ if st.session_state.role == "super_admin":
             c1,c2,c3,c4 = st.columns([3,1,1,1])
             c1.write(f"**{lic['school_name']}** - {lic['contact_name']} - {lic['contact_phone']} | Key: `{lic['license_key']}` | Status: **{lic['status']}**")
             if lic['status'] == 'Pending':
-                if c2.button("✅ Approve - Paid", key=f"ap_lic_{lic['id']}"):
-                    exp = str(date.today() + timedelta(days=365))
-                    supabase.table("school_licenses").update({"status":"Approved","expires_at":exp}).eq("id", lic['id']).execute(); st.success(f"Approved {lic['school_name']} for 1 year! Give them key: {lic['license_key']}"); st.rerun()
+               if c2.button("✅ Approve - Paid", key=f"ap_lic_{lic['id']}"):
+    exp = str(date.today() + timedelta(days=365))
+    new_admin_code = "ADMIN-" + ''.join(random.choices(string.ascii_uppercase + string.digits, k=5))
+    supabase.table("school_licenses").update({"status":"Approved","expires_at":exp, "admin_code": new_admin_code}).eq("id", lic['id']).execute()
+    st.success(f"Approved {lic['school_name']}!")
+    st.info(f"Give them: License Key: {lic['license_key']} | Admin Code: {new_admin_code}")
+    st.warning("Save this Admin Code - This is THEIR private Admin password now, not yours!")
+    st.rerun()
                 if c3.button("❌ Reject", key=f"rej_lic_{lic['id']}"):
                     supabase.table("school_licenses").update({"status":"Rejected"}).eq("id", lic['id']).execute(); st.rerun()
             if c4.button("🗑️ Delete School", key=f"del_lic_{lic['id']}"):
@@ -105,7 +110,11 @@ if not st.session_state.user:
     with t2:
         pwd=st.text_input("Administrator Password",type="password")
         if st.button("Login as Administrator"):
-            if pwd==st.secrets.get("ADMIN_PASSWORD","Kagisoleonel.777"):
+            school_admin_code = st.session_state.school.get('admin_code')
+
+if not school_admin_code:
+    school_admin_code = st.secrets.get("ADMIN_PASSWORD","Kagisoleonel.777")
+if pwd==school_admin_code:
                 st.session_state.user={"name":"Administrator","subject":"All","grade":"All"}; st.session_state.role="admin"; st.rerun()
             else: st.error("Wrong password")
     with t3:
