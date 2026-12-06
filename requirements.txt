@@ -1,3 +1,5 @@
 streamlit
-supabase>=2.0.0
+supabase
 pandas
+reportlab
+matplotlib
