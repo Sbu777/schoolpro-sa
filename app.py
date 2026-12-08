@@ -19,6 +19,15 @@ SUPER_ADMIN_PASS = st.secrets.get("ADMIN_PASSWORD","Kagisoleonel.777")
 CAPITEC_PAY_NUMBER = "1436442859"
 PRICE = "R3999 per annum"
 
+# ===== FIXED: FULL SA SUBJECTS LIST =====
+SUBJECTS = ["Maths","English","Afrikaans","Siswati","isiZulu","isiXhosa","isiNdebele","Sepedi","Sesotho","Setswana","Xitsonga","Tshivenda","Natural Science","Social Science","Life Orientation","Technology","Creative Arts","EMS","History","Geography","Physical Sciences","Life Sciences","Accounting","Business Studies"]
+
+def get_teacher_subjects(u):
+    # Handles old single subject + new multi-subject "Maths, Siswati"
+    s = u.get('subject','') if u else ''
+    if not s: return []
+    return [x.strip() for x in str(s).split(',') if x.strip()]
+
 def SID():
     return str(st.session_state.school['id']) if st.session_state.school else ""
     # MAGIC LINK - Auto-unlock school from link ?key=SCH-XXXX
@@ -94,7 +103,6 @@ if st.session_state.role == "super_admin":
     st.stop()
 school_name = st.session_state.school['school_name'] if st.session_state.school else "School"
 
-
 if not st.session_state.user:
     st.title(f"🏫 {school_name} - Login")
     st.success(f"✅ Licensed School - Paid {PRICE} - Expires: {st.session_state.school.get('expires_at','1 Year')}")
@@ -126,6 +134,8 @@ if not st.session_state.user:
 user=st.session_state.user; role=st.session_state.role
 is_admin=role=="admin"; is_teacher=role=="teacher"; is_learner=role=="learner"
 st.sidebar.title(f"{school_name}"); st.sidebar.write(f"Hello, {user.get('name',user.get('full_name'))} 👋 - {role.upper()}")
+if is_teacher:
+    st.sidebar.caption(f"Subjects: {user.get('subject','')}")
 if is_admin: menu=st.sidebar.radio("Admin Control:",["📊 Dashboard","👩🏾‍🎓 Learners","👤 Learner Profiling","✅ Attendance","📝 Marks + Stats + PDF","📚 Tasks","💰 Fees","👩🏾‍🏫 Teachers","📢 Post Moderation"])
 elif is_teacher: menu=st.sidebar.radio("My Dashboard:",["📊 My Dashboard","👩🏾‍🎓 My Learners","👤 Learner Profiling","✅ Attendance","📝 Marks + Stats + PDF","📚 Give Task","📢 My Posts"])
 else: menu=st.sidebar.radio("My Learning:",["📊 My Dashboard","📚 My Tasks","📝 My Marks + Report","📢 School Posts"])
@@ -209,10 +219,12 @@ elif menu in ["📝 Marks + Stats + PDF", "📝 My Marks + Report"]:
                 pdf=build_pdf(df,"Teacher","All",avg,high,low,pr,user['full_name']); st.download_button("📄 Download My PDF Report", data=pdf, file_name=f"{user['full_name']}_Report.pdf", mime="application/pdf")
         except Exception as e: st.error(f"REAL ERROR: {e}")
     else:
-        st.title(f"📝 Marks + Stats - {user.get('subject')}")
+        # FIXED: Teacher now picks from HIS subjects list
+        my_subjects = SUBJECTS if is_admin else get_teacher_subjects(user) or SUBJECTS
+        st.title(f"📝 Marks + Stats - {', '.join(my_subjects) if not is_admin else 'All Subjects'}")
         learners=get_learners(); c1,c2,c3,c4,c5=st.columns(5)
         with c1: lm={l['full_name']:l['id'] for l in learners}; sel=st.selectbox("Learner", list(lm.keys()) if lm else ["No learners"])
-        with c2: subj=st.text_input("Subject", value=user.get('subject') if not is_admin else "Maths"); task_type=st.selectbox("Type",["Test","Assignment","Exam","Project","Homework","Quiz"])
+        with c2: subj=st.selectbox("Subject", my_subjects); task_type=st.selectbox("Type",["Test","Assignment","Exam","Project","Homework","Quiz"])
         with c3: task_name=st.text_input("Task Name"); term=st.selectbox("Term",["Term 1","Term 2","Term 3","Term 4"])
         with c4: mark=st.number_input("Mark",0,100,50); total=st.number_input("Total",1,100,100)
         with c5:
@@ -221,14 +233,14 @@ elif menu in ["📝 Marks + Stats + PDF", "📝 My Marks + Report"]:
                 pct=round(mark/total*100,1); supabase.table("school_marks").insert({"learner_id":lm[sel],"subject":subj,"term":term,"mark":pct,"task_type":task_type,"task_name":task_name,"total_marks":total,"school_id":SID()}).execute(); st.success("Saved!"); st.rerun()
         try:
             all_marks=supabase.table("school_marks").select("*").eq("school_id",SID()).order("created_at",desc=True).execute().data
-            if not is_admin: all_marks=[m for m in all_marks if m.get("subject")==user.get("subject")]
+            if not is_admin: all_marks=[m for m in all_marks if m.get("subject") in my_subjects]
             if all_marks:
                 df=pd.DataFrame(all_marks); name_map={l['id']:l['full_name'] for l in learners}; df['learner_name']=df['learner_id'].map(name_map).fillna("Learner")
                 avg=df['mark'].mean(); high=df['mark'].max(); low=df['mark'].min(); pr=len(df[df['mark']>=40])/len(df)*100
                 st.subheader("📊 Stats"); st.write(f"Avg: {avg:.1f}% | Highest: {high:.0f}% | Lowest: {low:.0f}% | Pass: {pr:.0f}%")
                 st.bar_chart(df.groupby("task_type")["mark"].mean().reset_index(), x="task_type", y="mark")
                 st.dataframe(df[["learner_name","subject","term","task_type","task_name","mark"]], use_container_width=True)
-                pdf=build_pdf(df,user.get('name',''),user.get('subject','All'),avg,high,low,pr,"Class"); st.download_button("📄 Download FULL Class PDF", data=pdf, file_name=f"Marks_Report_{date.today()}.pdf", mime="application/pdf")
+                pdf=build_pdf(df,user.get('name',''),', '.join(my_subjects),avg,high,low,pr,"Class"); st.download_button("📄 Download FULL Class PDF", data=pdf, file_name=f"Marks_Report_{date.today()}.pdf", mime="application/pdf")
         except Exception as e: st.error(f"REAL ERROR: {e}")
 
 elif menu in ["📚 Tasks", "📚 Give Task", "📚 My Tasks"]:
@@ -249,7 +261,8 @@ elif menu in ["📚 Tasks", "📚 Give Task", "📚 My Tasks"]:
         except Exception as e: st.error(f"REAL ERROR: {e}")
     else:
         st.title("📚 Give Task - With Picture / PDF")
-        subj=st.text_input("Subject", value=user.get('subject','Maths') if not is_admin else "Maths"); gr=st.selectbox("Grade to Send To",["Grade R","Grade 1","Grade 2","Grade 3","Grade 4","Grade 5","Grade 6","Grade 7","Grade 8","Grade 9","Grade 10","Grade 11","Grade 12"]); tt=st.selectbox("Task Type",["Assignment","Test","Project","Homework","Exam"]); tn=st.text_input("Task Name"); desc=st.text_area("Instructions"); due=st.date_input("Due Date"); tot=st.number_input("Total Marks",1,100,100)
+        my_subjects = SUBJECTS if is_admin else get_teacher_subjects(user) or SUBJECTS
+        subj=st.selectbox("Subject", my_subjects); gr=st.selectbox("Grade to Send To",["Grade R","Grade 1","Grade 2","Grade 3","Grade 4","Grade 5","Grade 6","Grade 7","Grade 8","Grade 9","Grade 10","Grade 11","Grade 12"]); tt=st.selectbox("Task Type",["Assignment","Test","Project","Homework","Exam"]); tn=st.text_input("Task Name"); desc=st.text_area("Instructions"); due=st.date_input("Due Date"); tot=st.number_input("Total Marks",1,100,100)
         uploaded=st.file_uploader("📎 Attach Picture or PDF (Optional)", type=["jpg","jpeg","png","pdf","docx"])
         if st.button("📩 Send Task to Learners", type="primary"):
             f_name=""; f_type=""; f_data=""
@@ -263,16 +276,47 @@ elif menu in ["📚 Tasks", "📚 Give Task", "📚 My Tasks"]:
         except Exception as e: st.error(f"REAL ERROR: {e}")
 
 elif menu == "💰 Fees":
-    st.title("💰 Fees"); learners=get_learners()
+    st.title("💰 Fees - Record Payment")
+    learners=get_learners()
     if learners:
-        lm={l['full_name']:l['id'] for l in learners}; sel=st.selectbox("Learner", list(lm.keys())); amt=st.number_input("Amount R",0.0,10000.0,500.0)
-        if st.button("Record Payment"): supabase.table("school_fees").insert({"learner_id":lm[sel],"amount":amt,"method":"Cash","status":"Paid","school_id":SID()}).execute(); st.success("Paid!")
+        lm={l['full_name']:l['id'] for l in learners}
+        c1,c2,c3,c4 = st.columns(4)
+        with c1: sel=st.selectbox("Learner", list(lm.keys()))
+        with c2: amt=st.number_input("Amount R",0.0,10000.0,500.0)
+        with c3: pay_type=st.selectbox("Payment Type / Method",["Cash","EFT / Bank Transfer","Card","Mobile Money","Debit Order"])
+        with c4: pay_for=st.selectbox("What Is It For?",["School Fees / Tuition","Transport","Uniform","School Trip","Feeding Scheme","Stationery / Books","Registration","Other"])
+        ref=st.text_input("Reference / Receipt No. (Optional)", placeholder="e.g. EFT REF 123 / Receipt 001")
+        if st.button("💰 Record Payment", type="primary"):
+            try:
+                # method = payment type, status stores what it is for so old code still works
+                supabase.table("school_fees").insert({"learner_id":lm[sel],"amount":amt,"method":pay_type,"status":f"Paid - {pay_for}","school_id":SID()}).execute()
+                st.success(f"✅ {sel} paid R{amt:.2f} - {pay_type} - For {pay_for}")
+                st.rerun()
+            except Exception as e: st.error(f"REAL ERROR: {e}")
+        st.divider()
+        st.subheader("📜 Payment History")
+        try:
+            fees=supabase.table("school_fees").select("*").eq("school_id",SID()).order("created_at",desc=True).execute().data
+            if fees:
+                name_map={l['id']:l['full_name'] for l in learners}
+                for f in fees:
+                    st.write(f"**{name_map.get(f.get('learner_id'), 'Learner')}** - R{f.get('amount',0):.2f} - {f.get('method','Cash')} - {f.get('status','Paid')} - {str(f.get('created_at',''))[:10]}")
+                total=sum([f.get('amount',0) for f in fees]); st.metric("Total Collected", f"R{total:.2f}")
+            else: st.info("No payments yet.")
+        except Exception as e: st.error(f"REAL ERROR: {e}")
 
 elif menu == "👩🏾‍🏫 Teachers":
     st.title("👩🏾‍🏫 Teachers - Admin Control")
     if is_admin:
-        n=st.text_input("Name"); un=st.text_input("Username"); pw=st.text_input("Password", type="password"); sub=st.selectbox("Subject",["Maths","English","Life Sciences","Geography","Physical Sciences","History"]); gr2=st.selectbox("Grade",["Grade 8","Grade 9","Grade 10","Grade 11","Grade 12"])
-        if st.button("➕ Add Teacher", type="primary"): supabase.table("teachers").insert({"name":n,"username":un,"password":pw,"subject":sub,"grade":gr2,"school_id":SID()}).execute(); st.success(f"Added {n}!"); st.rerun()
+        n=st.text_input("Name"); un=st.text_input("Username"); pw=st.text_input("Password", type="password")
+        # FIXED: Multi-select, not 1 subject. Includes Siswati + Nguni
+        subs=st.multiselect("Subjects Taught (Pick Many)", SUBJECTS, default=["Maths"])
+        gr2=st.selectbox("Grade",["Grade R","Grade 1","Grade 2","Grade 3","Grade 4","Grade 5","Grade 6","Grade 7","Grade 8","Grade 9","Grade 10","Grade 11","Grade 12"])
+        if st.button("➕ Add Teacher", type="primary"):
+            if not subs: st.warning("Pick at least 1 subject")
+            else:
+                # Save as "Maths, Siswati" in same column - no DB change needed
+                supabase.table("teachers").insert({"name":n,"username":un,"password":pw,"subject":", ".join(subs),"grade":gr2,"school_id":SID()}).execute(); st.success(f"Added {n} - {', '.join(subs)}!"); st.rerun()
     try:
         t=supabase.table("teachers").select("*").eq("school_id",SID()).execute()
         if t.data:
